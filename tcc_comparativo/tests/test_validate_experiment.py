@@ -21,6 +21,11 @@ class ValidateExperimentTest(unittest.TestCase):
             }
             (root / "summary_teste.json").write_text(json.dumps(summary), encoding="utf-8")
             validate(root, "teste")
+            log = (root / "generator.log").read_text(encoding="utf-8")
+            (root / "generator.log").write_text("3 mensagens aceitas localmente, 2 confirmadas pelo broker em 60s", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "aceitas localmente"):
+                validate(root, "teste")
+            (root / "generator.log").write_text(log, encoding="utf-8")
             summary["batch_processing"]["total_records_processed"] = 4
             (root / "summary_teste.json").write_text(json.dumps(summary), encoding="utf-8")
             with self.assertRaises(ValueError):

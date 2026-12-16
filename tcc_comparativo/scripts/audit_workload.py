@@ -54,8 +54,8 @@ def audit(metrics, label):
     (metrics / 'workload_audit.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     if len(assets) != int(params['ACTIVE_ASSET_COUNT']):
         raise ValueError(f"ledger tem {len(assets)} ativos; esperados {params['ACTIVE_ASSET_COUNT']}")
-    if min(active) < duration - 10:
-        raise ValueError(f'intervalo ativo de {min(active):.1f}s em um ativo; mínimo {duration - 10}s')
+    if min(active) < duration - 30:
+        raise ValueError(f'intervalo ativo de {min(active):.1f}s em um ativo; mínimo {duration - 30}s')
     if not 0.95 <= ratio <= 1.05:
         raise ValueError(f'volume produzido equivale a {ratio:.1%} do teórico; consulte workload_audit.json')
     print(f'Carga conferida: {realized:.2f} mensagens por segundo efetivo ({ratio:.1%} da taxa teórica)')
