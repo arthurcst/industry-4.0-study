@@ -39,7 +39,7 @@ Todos os cenários utilizam os mesmos parâmetros de consumo. A carga é variada
 
 As latências até a confirmação recebida pelo cliente usam a diferença entre os relógios monotônicos de criação e confirmação. Os CSVs `metrics/latency_batch.csv` e `metrics/latency_stream.csv` também mantêm os horários civis e a identidade da referência do relógio. O resumo, os histogramas e os painéis usam o intervalo monotônico; os horários civis continuam a localizar os eventos no tempo.
 
-Na nova série, as validações curtas e as réplicas são guardadas em diretórios separados. O manifesto registra as imagens, as dependências e os arquivos usados; `images.tar` permite recuperar as imagens. Cada execução confere integridade, relógio, cobertura de recursos e volume produzido. Como critério operacional, o volume deve ficar entre 95% e 105% do valor teórico calculado, aplicado à taxa sobre a duração efetiva (do primeiro ao último evento do ledger); esse critério não substitui a análise da taxa observada ao longo do tempo.
+Na nova série, as validações curtas e as réplicas são guardadas em diretórios separados. O manifesto registra as imagens, as dependências e os arquivos usados; `images.tar` permite recuperar as imagens. Cada execução confere integridade, relógio, cobertura de recursos e volume produzido. Como critério operacional, o volume deve ficar entre 95% e 105% do valor teórico calculado, aplicado à taxa sobre a duração efetiva (do primeiro ao último evento do ledger); além disso, nenhum minuto cheio, contado do primeiro evento, pode ficar abaixo de 90% da taxa teórica, para que uma queda passageira não se dilua na média. Esses critérios não substituem a análise da taxa observada ao longo do tempo.
 
 ### Saída por run
 

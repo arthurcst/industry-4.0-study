@@ -21,7 +21,7 @@ def audit(metrics, label):
         raise ValueError(f'gerador: {accepted} aceitas localmente e {produced} confirmadas pelo broker')
     nominal = RATES[label]
     markers = json.loads((metrics / 'generation_markers.json').read_text(encoding='utf-8'))
-    assets, minutes = {}, Counter()
+    assets, instants = {}, Counter()
     with (metrics / 'generation_ledger_v1.jsonl').open(encoding='utf-8') as ledger:
         for line in ledger:
             record = json.loads(line)
@@ -30,7 +30,7 @@ def audit(metrics, label):
             location, created = record['data']['location'], record['data']['created_mono_ns']
             first, last, count = assets.get(location, (created, created, 0))
             assets[location] = (min(first, created), max(last, created), count + 1)
-            minutes[(created - markers['start_ns']) // 60_000_000_000] += 1
+            instants[created] += 1
     if not assets:
         raise ValueError('ledger sem eventos')
     # Primeiro ao último evento: os marcos incluem a partida das threads e reprovariam validações curtas.
@@ -39,7 +39,12 @@ def audit(metrics, label):
         raise ValueError('duração efetiva indisponível no ledger')
     delays = [(a[0] - markers['start_ns']) / 1e9 for a in assets.values()]
     active = [(a[1] - a[0]) / 1e9 for a in assets.values()]
-    per_minute = [minutes[i] for i in range((markers['end_ns'] - markers['start_ns']) // 60_000_000_000)]
+    # Minutos cheios contados do primeiro evento: desde o marco, o primeiro incluiria a partida das threads.
+    origin = min(a[0] for a in assets.values())
+    minutes = Counter()
+    for created, count in instants.items():
+        minutes[(created - origin) // 60_000_000_000] += count
+    per_minute = [minutes[i] for i in range(int(effective // 60))]
     realized = produced / effective
     ratio = realized / nominal
     result = {'theoretical_messages_per_second': nominal, 'nominal_duration_seconds': duration,
@@ -50,7 +55,8 @@ def audit(metrics, label):
               'asset_active_seconds': {'min': min(active), 'max': max(active)},
               'messages_per_full_minute': {'counts': per_minute, 'min': min(per_minute, default=None),
                                            'max': max(per_minute, default=None)},
-              'ratio_to_theoretical': ratio, 'accepted_ratio': [0.95, 1.05]}
+              'ratio_to_theoretical': ratio, 'accepted_ratio': [0.95, 1.05],
+              'minimum_minute_ratio': 0.9}
     (metrics / 'workload_audit.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
     if len(assets) != int(params['ACTIVE_ASSET_COUNT']):
         raise ValueError(f"ledger tem {len(assets)} ativos; esperados {params['ACTIVE_ASSET_COUNT']}")
@@ -58,6 +64,9 @@ def audit(metrics, label):
         raise ValueError(f'intervalo ativo de {min(active):.1f}s em um ativo; mínimo {duration - 30}s')
     if not 0.95 <= ratio <= 1.05:
         raise ValueError(f'volume produzido equivale a {ratio:.1%} do teórico; consulte workload_audit.json')
+    worst = min(per_minute, default=None)
+    if worst is not None and worst < 0.9 * nominal * 60:
+        raise ValueError(f'minuto {per_minute.index(worst) + 1} com {worst / (nominal * 60):.1%} da taxa teórica; mínimo 90%')
     print(f'Carga conferida: {realized:.2f} mensagens por segundo efetivo ({ratio:.1%} da taxa teórica)')
 
 
