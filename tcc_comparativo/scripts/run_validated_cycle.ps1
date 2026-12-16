@@ -28,16 +28,14 @@ try {
         $env:EXPERIMENT_REUSE_IMAGES = '1'
         $env:EXPERIMENT_RUN_ROOT = "runs/$SeriesId/validacoes"
         $env:EXPERIMENT_TEST_DURATION_SECONDS = '60'
-        $env:COLLECT_EXTRA_SECONDS = '360'
-        $env:COLLECT_INTERVAL = '2'
-        Remove-Item Env:COLLECT_DURATION_SECONDS -ErrorAction SilentlyContinue
+        Remove-Item Env:COLLECT_DURATION_SECONDS, Env:COLLECT_EXTRA_SECONDS, Env:COLLECT_INTERVAL -ErrorAction SilentlyContinue
         foreach ($profile in @('reduzida', 'intermediaria', 'completa')) {
             if ($AguardarRecursos) { Wait-ResourceReadiness $status }
             Write-ExperimentStatus $status "$(Get-Date -Format o) Validando planta $profile"
             & $bash start_experiment.sh $profile --seed 20261101
             if ($LASTEXITCODE -ne 0) { throw "Validacao de $profile falhou (codigo $LASTEXITCODE)." }
         }
-        Remove-Item Env:EXPERIMENT_TEST_DURATION_SECONDS, Env:COLLECT_EXTRA_SECONDS, Env:COLLECT_INTERVAL
+        Remove-Item Env:EXPERIMENT_TEST_DURATION_SECONDS, Env:COLLECT_EXTRA_SECONDS, Env:COLLECT_INTERVAL -ErrorAction SilentlyContinue
         $env:EXPERIMENT_RUN_ROOT = "runs/$SeriesId/replicas"
         Write-ExperimentStatus $status "$(Get-Date -Format o) Validacoes concluidas; iniciando as nove replicas"
         & $bash run_all_experiments.sh
@@ -48,15 +46,13 @@ try {
         & $bash run_all_experiments.sh --workloads completa --start-run $PrimeiraReplica
     } else {
         $env:EXPERIMENT_TEST_DURATION_SECONDS = '60'
-        $env:COLLECT_EXTRA_SECONDS = '360'
-        $env:COLLECT_INTERVAL = '2'
         foreach ($profile in @('intermediaria', 'completa')) {
             if ($AguardarRecursos) { Wait-ResourceReadiness $status }
             Write-ExperimentStatus $status "$(Get-Date -Format o) Validando planta $profile"
             & $bash start_experiment.sh $profile --seed 20261101
             if ($LASTEXITCODE -ne 0) { throw "Validacao de $profile falhou (codigo $LASTEXITCODE)." }
         }
-        Remove-Item Env:EXPERIMENT_TEST_DURATION_SECONDS, Env:COLLECT_EXTRA_SECONDS, Env:COLLECT_INTERVAL
+        Remove-Item Env:EXPERIMENT_TEST_DURATION_SECONDS, Env:COLLECT_EXTRA_SECONDS, Env:COLLECT_INTERVAL -ErrorAction SilentlyContinue
         Write-ExperimentStatus $status "$(Get-Date -Format o) Validacoes concluidas; iniciando as nove execucoes"
         & $bash run_all_experiments.sh
     }

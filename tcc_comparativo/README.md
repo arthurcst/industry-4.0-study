@@ -123,6 +123,15 @@ A fase `geracao` começa imediatamente antes da criação das threads do gerador
 
 O orquestrador aguarda até 60 s pela parada dos consumidores. Se o cron ou outro componente não encerrar nesse prazo, o container pode ser terminado à força: o código de saída diferente de zero interrompe a validação e exportação. Os arquivos já gravados na pasta da execução são preservados para diagnóstico; a execução deve ser considerada incompleta.
 
+### Limites da coleta de recursos
+
+- A espera por recursos só existe com `-AguardarRecursos` em `scripts/run_validated_cycle.ps1`; ela olha apenas o host (RAM, margem de commit, CPU), não o Docker nem o disco. Lance a série, e qualquer retomada, com essa opção.
+- Grafana e `metrics-db` são amostrados, mas não exigidos pela auditoria, porque não fazem parte dos pipelines.
+- A associação entre os marcos monotônicos e `StartedAt`/`FinishedAt` dos containers é feita pelo relógio civil, com tolerância de 30 s.
+- Uma sondagem de relógio acima de 1000 ms reprova a execução; a duração das sondagens ainda não foi medida.
+- Não há série temporal do host nem coleta de eventos do Windows (`host_before.json` é um instantâneo); a interrupção de 04/11 não tem causa estabelecida.
+- São amostras pontuais, com lacuna máxima de 30 s: picos não são observados.
+
 ### Ledger de geração v1
 
 Cada execução cria exclusivamente `generation_ledger_v1.jsonl` no diretório de métricas. O arquivo contém cabeçalho versionado, evento com todos os campos originais antes do publish, resultado local por UUID e rodapé somente em execução válida. O código local zero significa aceitação pela biblioteca MQTT, não PUBACK nem persistência. O SHA-256 do rodapé cobre os bytes UTF-8 exatos de todas as linhas anteriores, incluindo cada LF; contagens e correspondência dos UUIDs devem ser verificadas. O gerador também conta os PUBACKs e reprova a execução se o total confirmado pelo broker divergir do aceito localmente; o PUBACK prova aceitação pelo broker, não entrega aos consumidores, que continua comprovada pelos CSVs de confirmação e pela auditoria. Sem rodapé íntegro, ou com falha de publicação, a execução é inválida. A escrita sincronizada e o flush por registro acrescentam custo ao gerador; esta instrumentação constitui uma nova versão experimental e seus resultados não devem ser misturados às séries anteriores.

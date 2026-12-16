@@ -7,7 +7,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$ROOT/docker.env"
 INTERVAL="${COLLECT_INTERVAL:-0.5}"
-EXTRA_SECONDS="${COLLECT_EXTRA_SECONDS:-600}"
 
 if [[ -f "$ENV_FILE" ]]; then
   # shellcheck disable=SC1090
@@ -25,8 +24,6 @@ else
 fi
 
 LABEL="${EXPERIMENT_LABEL:-completa}"
-EXECUTION_TIME="${EXECUTION_TIME_SECONDS:-3600}"
-DURATION="${COLLECT_DURATION_SECONDS:-$((EXECUTION_TIME + EXTRA_SECONDS))}"
 OUT_FILE="$METRICS_DIR/docker_stats_${LABEL}.csv"
 
 mkdir -p "$METRICS_DIR"
@@ -43,6 +40,7 @@ OBSERVATION_FILE="$METRICS_DIR/docker_stats_${LABEL}.observation_end"
 : > "$OBSERVATION_FILE"
 echo "timestamp,experiment,container_id,name,cpu_perc,mem_usage,mem_perc,net_io,block_io,pids,command_start_utc,command_end_utc" > "$OUT_FILE"
 trap 'exit 0' TERM INT
+stats_failures=0
 while true; do
   final_sample=0
   [[ -f "$STOP_FILE" ]] && final_sample=1
@@ -86,6 +84,14 @@ while true; do
       esac
     done
     if ((${#stopped[@]} == 0 || ${#remaining[@]} == 0)); then
+      stats_failures=$((stats_failures + 1))
+      echo "stats_attempt_failed,$started,tentativa $stats_failures/3" >> "$EVENT_FILE"
+      echo "tentativa $stats_failures/3" >&2
+      if ((stats_failures < 3)); then
+        rm -f "$stats_error" "$before_file"
+        sleep 2
+        continue
+      fi
       cat "$stats_error" >> "$ERROR_FILE"; echo "docker stats failed at $started" >> "$ERROR_FILE"; rm -f "$stats_error"; exit 1
     fi
     retry_started=$(date -u +"%Y-%m-%dT%H:%M:%S.%NZ")
@@ -119,6 +125,7 @@ while true; do
     "${RESOURCE_CLOCK_PYTHON:-python3}" "$ROOT/scripts/probe_resource_clock.py" "$METRICS_DIR/docker_stats_${LABEL}.clock.jsonl" "$started" after "${clock_targets[@]}" || { echo "clock probe failed" >> "$ERROR_FILE"; exit 1; }
   fi
   printf '%s\n' "$ended" > "$OBSERVATION_FILE"
+  stats_failures=0
   if (( final_sample )); then
     date -u +"%Y-%m-%dT%H:%M:%S.%NZ" > "$COLLECTOR_END_FILE"
     break

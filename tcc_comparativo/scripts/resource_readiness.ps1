@@ -1,4 +1,5 @@
-param([switch]$Wait, [string]$StatusPath)function Test-ResourceReadiness([double]$AvailableMB, [double]$CommitHeadroomMB, [double]$CpuPercent) {
+param([switch]$Wait, [string]$StatusPath)
+function Test-ResourceReadiness([double]$AvailableMB, [double]$CommitHeadroomMB, [double]$CpuPercent) {
     return $AvailableMB -ge 512 -and $CommitHeadroomMB -ge 6144 -and $CpuPercent -le 50
 }
 

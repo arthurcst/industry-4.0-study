@@ -64,6 +64,10 @@ if [[ -z "$PYTHON" ]]; then
   echo "❌ Python não encontrado (python3/python)"
   exit 1
 fi
+if ! "$PYTHON" -I -c 'import sys; sys.exit(sys.version_info < (3, 11))' >/dev/null 2>&1; then
+  echo "❌ Python 3.11 ou mais novo é necessário (fromisoformat com 9 casas decimais)"
+  exit 1
+fi
 if ! "$PYTHON" -I -c 'import psycopg2, influxdb_client, dotenv' >/dev/null 2>&1; then
   echo "❌ Dependências Python para setup e exportação não estão disponíveis"
   exit 1
