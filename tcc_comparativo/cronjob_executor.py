@@ -189,8 +189,20 @@ class CronBatchProcessor:
 
 
 def main():
-    processor = CronBatchProcessor()
-    processor.run()
+    # Não espera por outro job: o encerramento adquire o mesmo lock para
+    # comprovar que nenhum processamento de confirmação permanece ativo.
+    import fcntl
+    with open('/tmp/tcc_batch_cron.lock', 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            logging.warning('Processamento batch já ativo ou encerrando')
+            return
+        if os.path.exists('/tmp/tcc_batch_stopped'):
+            logging.warning('Processamento batch encerrado')
+            return
+        processor = CronBatchProcessor()
+        processor.run()
 
 
 if __name__ == "__main__":

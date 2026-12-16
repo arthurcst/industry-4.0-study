@@ -100,6 +100,10 @@ for WL in "${WORKLOADS[@]}"; do
       continue
     fi
 
+    if [[ "${EXPERIMENT_WAIT_RESOURCES:-0}" == "1" ]]; then
+      powershell.exe -NoProfile -File "$(cygpath -w "$ROOT/scripts/resource_readiness.ps1")" -Wait -StatusPath "${EXPERIMENT_STATUS_PATH:-}" || { log "Recursos indisponíveis; ciclo interrompido."; exit 1; }
+    fi
+
     set +e
     bash "$ROOT/start_experiment.sh" "$WL" --seed "$RUN_SEED" 2>&1 | tee -a "$RUN_LOG" "$MASTER_LOG"
     EXIT_CODE=${PIPESTATUS[0]}
@@ -154,3 +158,4 @@ fi
 log ""
 log "    Logs individuais em: $LOG_DIR/"
 hr
+

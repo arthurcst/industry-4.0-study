@@ -9,6 +9,8 @@ import os
 import csv
 import threading
 import signal
+from utils.observation_marker import record_observation_end
+from utils.batch_shutdown import finish_batch
 
 from rich.live import Live
 from rich.table import Table
@@ -167,10 +169,12 @@ def main():
         mqtt_client.connect()
         STOP_EVENT.wait()
     finally:
+        STOP_EVENT.set()
         mqtt_client.stop()
         timer.join()
         flush_buffer(blocking=True)
-        print("✅ Batch consumer encerrado; buffer gravado.", flush=True)
+    finish_batch(record_observation_end)
+    print("✅ Batch consumer encerrado; buffer gravado.", flush=True)
 
 
 if __name__ == "__main__":

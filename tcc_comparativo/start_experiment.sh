@@ -124,6 +124,9 @@ else
   docker compose build batch-consumer stream-consumer sensor-generator
 fi
 
+# Verifica conteúdo das imagens antes de iniciar serviços ou alterar bancos.
+run_python_script "$ROOT/scripts/check_image_instrumentation.py"
+
 # 3. Subir infra + consumidores
 echo ""
 echo "🐳 Subindo infraestrutura..."
@@ -164,7 +167,11 @@ done
 # 4. Setup tabela PG + bucket Influx (opcional: truncate)
 echo ""
 echo "🗄️  Setup do experimento..."
+SCOPE_RUN_ID="${EXPERIMENT_RUN_DIR##*/}"
+SCOPE_ARGS=(--dir "$ROOT/${METRICS_HOST#./}" --run-id "$SCOPE_RUN_ID" --parameters "$ROOT/${METRICS_HOST#./}/parameters.env")
+run_python_script "$ROOT/scripts/persistence_scope.py" absent "${SCOPE_ARGS[@]}"
 run_setup_experiment
+run_python_script "$ROOT/scripts/persistence_scope.py" empty "${SCOPE_ARGS[@]}"
 
 # 5. Recriar consumidores com env/volumes atualizados
 echo ""
@@ -189,7 +196,7 @@ if [[ -n "${EXPERIMENT_MANIFEST:-}" ]]; then
   run_python_script "$ROOT/scripts/environment_manifest.py" snapshot "$ROOT/${METRICS_HOST#./}/host_before.json"
 fi
 echo "📊 Iniciando coleta Docker stats em background..."
-bash "$ROOT/scripts/collect_docker_stats.sh" &
+RESOURCE_CLOCK_PYTHON="$PYTHON" bash "$ROOT/scripts/collect_docker_stats.sh" &
 COLLECT_PID=$!
 echo "   PID coleta: $COLLECT_PID"
 
@@ -208,17 +215,68 @@ GENERATOR_EXIT="$(timeout "$((EXECUTION_TIME_SECONDS + 300))s" docker wait senso
 docker logs sensor_generator > "$ROOT/${METRICS_HOST#./}/generator.log" 2>&1
 docker inspect -f '{{.State.StartedAt}} {{.State.FinishedAt}}' sensor_generator > "$ROOT/${METRICS_HOST#./}/generator_window.txt"
 [[ "$GENERATOR_EXIT" == 0 ]] || { echo "❌ Gerador terminou com código $GENERATOR_EXIT"; exit 1; }
+run_python_script "$ROOT/scripts/persistence_scope.py" final "${SCOPE_ARGS[@]}" --ledger "$ROOT/${METRICS_HOST#./}/generation_ledger_v1.jsonl" --generator-exit "$GENERATOR_EXIT"
 
 echo "⏳ Aguardando processamento dos últimos registros..."
 sleep "${COLLECT_EXTRA_SECONDS:-600}"
 
-# 8. Aguardar coleta terminar (inclui buffer pós-gerador para o cron)
-echo ""
-echo "⏳ Aguardando coleta de stats finalizar..."
+# 8. Manter coleta durante o encerramento e drenagem dos consumidores.
+DRAIN_END_UTC="$(date -u +"%Y-%m-%dT%H:%M:%S.%NZ")"
+docker compose stop -t 60 batch-consumer stream-consumer
+if ! kill -0 "$COLLECT_PID" 2>/dev/null; then
+  wait "$COLLECT_PID" || true
+  echo "❌ Coleta de recursos terminou antes dos consumidores" >&2
+  exit 1
+fi
+touch "$ROOT/${METRICS_HOST#./}/docker_stats_${EXPERIMENT_LABEL}.stop"
 wait "$COLLECT_PID"
 COLLECT_PID=""
 
-docker compose stop -t 60 batch-consumer stream-consumer
+# Preservar somente campos de ciclo de vida; docker inspect completo pode conter segredos.
+"$PYTHON" -I - "$ROOT" "$EXPERIMENT_LABEL" "$DRAIN_END_UTC" "$ROOT/${METRICS_HOST#./}" <<'PY_LIFECYCLE'
+import json
+import pathlib
+import subprocess
+import sys
+import os
+
+root, label, drain_end, output = sys.argv[1:]
+services = {"mosquitto", "postgres", "influxdb", "grafana", "metrics-db", "batch-consumer", "stream-consumer", "sensor-generator"}
+def docker(*args):
+    return subprocess.check_output(["docker", *args], cwd=root, text=True)
+ids = docker("compose", "ps", "-aq").split()
+if not ids:
+    raise RuntimeError("Nenhum contêiner encontrado para manifesto de recursos")
+containers = []
+inspect_format = r'{"id":{{json .Id}},"name":{{json .Name}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"started_at":{{json .State.StartedAt}},"finished_at":{{json .State.FinishedAt}},"restart_count":{{json .RestartCount}}}'
+for line in docker("inspect", "--format", inspect_format, *ids).splitlines():
+    obj = json.loads(line)
+    service = obj["service"]
+    if service not in services:
+        continue
+    finished = obj["finished_at"]
+    containers.append({"name": obj["name"].lstrip("/"), "service": service,
+                       "container_id": obj["id"], "started_at": obj["started_at"],
+                       "finished_at": None if not finished or finished.startswith("0001-") else finished,
+                       "restart_count": obj["restart_count"]})
+generators = [c for c in containers if c["service"] == "sensor-generator"]
+if len(generators) != 1 or not generators[0]["finished_at"]:
+    raise RuntimeError("Ciclo de vida do gerador ausente ou ambíguo")
+observation_end = pathlib.Path(output, f"docker_stats_{label}.observation_end").read_text(encoding="utf-8").strip()
+if not observation_end:
+    raise RuntimeError("Fim de observação de recursos ausente")
+collector_end = pathlib.Path(output, f"docker_stats_{label}.collector_end").read_text(encoding="utf-8").strip()
+if not collector_end:
+    raise RuntimeError("Fim do coletor ausente")
+manifest = {"resource_clock_offset_limit_ms": 1000, "resource_clock_limit_scope": "resource coverage only; does not establish continuous synchronization",
+            "collection_interval_requested_seconds": float(os.environ.get("COLLECT_INTERVAL", "0.5")),
+            "probe_overhead": "docker exec per running consumer before and after each stats call; interference not measured",
+            "schema_version": 2, "inventory_complete": True, "observation_end": observation_end, "collector_end": collector_end, "generation_start": generators[0]["started_at"],
+            "generation_end": generators[0]["finished_at"], "drain_end": drain_end,
+            "containers": containers, "missing_services": sorted(services - {c["service"] for c in containers})}
+pathlib.Path(output, f"resource_lifecycle_{label}.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+PY_LIFECYCLE
+
 docker logs batch_consumer > "$ROOT/${METRICS_HOST#./}/batch.log" 2>&1
 docker logs stream_consumer > "$ROOT/${METRICS_HOST#./}/stream.log" 2>&1
 for container in batch_consumer stream_consumer; do
@@ -233,7 +291,9 @@ run_python_script "$ROOT/scripts/export_experiment_metrics.py"
 run_python_script "$ROOT/scripts/audit_clock.py" "$ROOT/${METRICS_HOST#./}"
 run_python_script "$ROOT/scripts/audit_resource_coverage.py" "$ROOT/${METRICS_HOST#./}" "$EXPERIMENT_LABEL"
 run_python_script "$ROOT/scripts/validate_experiment.py" "$ROOT/${METRICS_HOST#./}" "$EXPERIMENT_LABEL"
+run_python_script "$ROOT/scripts/export_confirmation_throughput.py" "$ROOT/${METRICS_HOST#./}" "$EXPERIMENT_LABEL"
 run_python_script "$ROOT/scripts/audit_workload.py" "$ROOT/${METRICS_HOST#./}" "$EXPERIMENT_LABEL"
+run_python_script "$ROOT/scripts/audit_persistence.py" --ledger "$ROOT/${METRICS_HOST#./}/generation_ledger_v1.jsonl" --scope "$ROOT/${METRICS_HOST#./}/persistence_scope.json" --parameters "$ROOT/${METRICS_HOST#./}/parameters.env" --run-id "$SCOPE_RUN_ID" --pg-table "$PG_TABLE" --influx-bucket "$INFLUXDB_BUCKET"
 
 echo ""
 echo "══════════════════════════════════════════════"

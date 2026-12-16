@@ -21,22 +21,7 @@ if ([ExperimentPower]::SetThreadExecutionState([uint32]2147483649) -eq 0) {
 }
 
 try {
-    if ($AguardarRecursos) {
-        $timer = [System.Diagnostics.Stopwatch]::StartNew()
-        $stable = 0
-        while ($timer.Elapsed.TotalMinutes -lt 30) {
-            $memory = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
-            $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-            $headroom = ($memory.CommitLimit - $memory.CommittedBytes) / 1MB
-            if (Test-ResourceReadiness $memory.AvailableMBytes $headroom $cpu.LoadPercentage) { $stable++ } else { $stable = 0 }
-            $message = "$(Get-Date -Format o) Aguardando recursos: CPU=$($cpu.LoadPercentage)% disponivel=$($memory.AvailableMBytes)MB margem_virtual=$([math]::Round($headroom))MB amostras_estaveis=$stable/3"
-            Write-ExperimentStatus $status $message
-            Write-Output $message
-            if ($stable -ge 3) { break }
-            Start-Sleep -Seconds 15
-        }
-        if ($stable -lt 3) { throw 'Replica nao iniciada: recursos permaneceram abaixo dos limites por 30 minutos.' }
-    }
+    if ($AguardarRecursos) { $env:EXPERIMENT_WAIT_RESOURCES = '1'; $env:EXPERIMENT_STATUS_PATH = $status } else { Remove-Item Env:EXPERIMENT_WAIT_RESOURCES -ErrorAction SilentlyContinue }
     if ($NovaSerie) {
         if ($SeriesId -notmatch '^serie_[a-zA-Z0-9_]+$' -or -not (Test-Path -LiteralPath $ManifestPath)) { throw 'Série ou manifesto inválido' }
         $env:EXPERIMENT_MANIFEST = $ManifestPath
@@ -47,6 +32,7 @@ try {
         $env:COLLECT_INTERVAL = '2'
         Remove-Item Env:COLLECT_DURATION_SECONDS -ErrorAction SilentlyContinue
         foreach ($profile in @('reduzida', 'intermediaria', 'completa')) {
+            if ($AguardarRecursos) { Wait-ResourceReadiness $status }
             Write-ExperimentStatus $status "$(Get-Date -Format o) Validando planta $profile"
             & $bash start_experiment.sh $profile --seed 20261101
             if ($LASTEXITCODE -ne 0) { throw "Validacao de $profile falhou (codigo $LASTEXITCODE)." }
@@ -65,6 +51,7 @@ try {
         $env:COLLECT_EXTRA_SECONDS = '360'
         $env:COLLECT_INTERVAL = '2'
         foreach ($profile in @('intermediaria', 'completa')) {
+            if ($AguardarRecursos) { Wait-ResourceReadiness $status }
             Write-ExperimentStatus $status "$(Get-Date -Format o) Validando planta $profile"
             & $bash start_experiment.sh $profile --seed 20261101
             if ($LASTEXITCODE -ne 0) { throw "Validacao de $profile falhou (codigo $LASTEXITCODE)." }
@@ -82,3 +69,4 @@ try {
 } finally {
     [void][ExperimentPower]::SetThreadExecutionState([uint32]2147483648)
 }
+

@@ -15,6 +15,12 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from utils.run_ledger import RunLedger
+
+ledger = None
+ledger_stop = threading.Event()
+
 load_dotenv()
 
 # MQTT
@@ -127,7 +133,7 @@ async def sensor_task(sensor, end_time, mqtt_client):
 
     await asyncio.sleep(phase_seconds)
 
-    while True:
+    while not ledger_stop.is_set():
         now = asyncio.get_event_loop().time()
         if now >= end_time:
             break
@@ -135,8 +141,10 @@ async def sensor_task(sensor, end_time, mqtt_client):
         data = await generate_sensor_data(sensor, value_random, value_faker)
         payload = json.dumps(data)
 
+        ledger.write({"type": "event", "data": data})
         if TOPIC:
             result = mqtt_client.publish(TOPIC, payload, qos=1)
+            ledger.write({"type": "result", "id": data["id"], "local_rc": int(result[0])})
             if result[0] == 0:
                 with metrics_lock:
                     metrics["total"] += 1
@@ -145,47 +153,78 @@ async def sensor_task(sensor, end_time, mqtt_client):
                 with metrics_lock:
                     metrics["erros_publicacao"] += 1
 
+        else:
+            raise RuntimeError("MQTT topic is missing")
+
         await asyncio.sleep(sensor.get("frequency", 1.0))
 
 
+async def run_sensor_tasks(sensors, end_time, mqtt_client):
+    tasks = [asyncio.create_task(sensor_task(sensor, end_time, mqtt_client)) for sensor in sensors]
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 def generate_machine_thread(machine_name, sensors, execution_time):
-    mqtt_client = client.Client(client_id=f"{CLIENT_ID}_{machine_name}")
+    mqtt_client = None
+    loop = None
+    first_error = None
+
+    def record_failure(exc):
+        nonlocal first_error
+        ledger_stop.set()
+        if first_error is None:
+            first_error = exc
+            with metrics_lock:
+                metrics["erros_threads"] += 1
+            print(f"❌ Falha no gerador de {machine_name}: {exc}", flush=True)
+        else:
+            print(f"❌ Falha adicional no encerramento de {machine_name}: {exc}", flush=True)
 
     try:
+        mqtt_client = client.Client(client_id=f"{CLIENT_ID}_{machine_name}")
         mqtt_client.connect(BROKER, PORT)  # type: ignore
         mqtt_client.loop_start()
         with metrics_lock:
             metrics["conexoes_mqtt"][machine_name] = True
-    except Exception:
-        with metrics_lock:
-            metrics["conexoes_mqtt"][machine_name] = False
-        return
-
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-
-    end_time = loop.time() + execution_time
-    tasks = [sensor_task(sensor, end_time, mqtt_client) for sensor in sensors]
-
-    try:
-        loop.run_until_complete(asyncio.gather(*tasks))
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        end_time = loop.time() + execution_time
+        loop.run_until_complete(run_sensor_tasks(sensors, end_time, mqtt_client))
     except Exception as exc:
         with metrics_lock:
-            metrics["erros_threads"] += 1
-        print(f"❌ Falha no gerador de {machine_name}: {exc}", flush=True)
+            metrics["conexoes_mqtt"].setdefault(machine_name, False)
+        record_failure(exc)
     finally:
-        loop.close()
-        mqtt_client.loop_stop()
-        mqtt_client.disconnect()
+        for cleanup in (
+            (loop.close if loop is not None else None),
+            (mqtt_client.loop_stop if mqtt_client is not None else None),
+            (mqtt_client.disconnect if mqtt_client is not None else None),
+        ):
+            if cleanup is not None:
+                try:
+                    cleanup()
+                except Exception as exc:
+                    record_failure(exc)
 
 
 def main():
+    global ledger
+    ledger_stop.clear()
+    ledger_path = os.path.join(os.environ.get("EXPERIMENT_METRICS_DIR", "/app/metrics"), "generation_ledger_v1.jsonl")
+    ledger = RunLedger(ledger_path)
     print(
         f"🔧 Iniciando gerador [{EXPERIMENT_LABEL}] "
         f"(ativos={ACTIVE_ASSET_COUNT}, seed={EXPERIMENT_SEED}, "
         f"duração={EXECUTION_TIME}s)..."
     )
     threads = []
+    generation_start_ns = time.monotonic_ns()
 
     dashboard_thread = threading.Thread(target=start_live_dashboard, daemon=True)
     dashboard_thread.start()
@@ -206,6 +245,12 @@ def main():
     for thread in threads:
         thread.join()
 
+    generation_end_ns = time.monotonic_ns()
+    marker_path = os.path.join(os.environ.get("EXPERIMENT_METRICS_DIR", "/app/metrics"), "generation_markers.json")
+    with open(marker_path, "x", encoding="utf-8") as marker:
+        json.dump({"clock_id": CLOCK_ID, "start_ns": generation_start_ns,
+                   "end_ns": generation_end_ns}, marker)
+
     elapsed = time.time() - START_TIME
     print(
         f"✅ Geração finalizada [{EXPERIMENT_LABEL}]: "
@@ -217,7 +262,9 @@ def main():
             or any(not count for sensors in metrics["por_maquina"].values() for count in sensors.values())
             or metrics["erros_publicacao"] or metrics["erros_threads"]):
         print(f"❌ Falha no gerador: publicações={metrics['erros_publicacao']}, threads={metrics['erros_threads']}", flush=True)
+        ledger.close()
         return 1
+    ledger.finish()
     return 0
 
 

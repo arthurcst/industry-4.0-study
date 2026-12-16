@@ -15,6 +15,7 @@ import os
 import queue
 import random
 import signal
+from utils.observation_marker import record_observation_end
 import threading
 import tempfile
 import glob
@@ -333,6 +334,7 @@ def main() -> None:
     )
     if FATAL_ERROR.is_set():
         raise SystemExit(1)
+    record_observation_end("stream")
 
 
 if __name__ == "__main__":

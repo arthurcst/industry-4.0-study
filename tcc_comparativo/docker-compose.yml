@@ -122,6 +122,8 @@ services:
             context: .
             dockerfile: Dockerfile.generator
         container_name: sensor_generator
+        volumes:
+            - ${METRICS_HOST:-./metrics}:/app/metrics
         restart: "no"
         env_file:
             - docker.env
