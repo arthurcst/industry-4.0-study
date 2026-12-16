@@ -32,6 +32,8 @@ class WorkloadAuditTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit(root, 'reduzida')
             log.write_text('3732 mensagens aceitas localmente, 3732 confirmadas pelo broker em 62s', encoding='utf-8')
+            write_ledger({'a': (4, 64), 'b': (4, 44)})
+            audit(root, 'reduzida')
             write_ledger({'a': (4, 64), 'b': (4, 24)})
             with self.assertRaisesRegex(ValueError, 'intervalo ativo'):
                 audit(root, 'reduzida')
