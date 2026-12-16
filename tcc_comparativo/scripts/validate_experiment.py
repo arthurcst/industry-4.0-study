@@ -11,10 +11,12 @@ def validate(metrics, label):
     metrics = Path(metrics)
     summary = json.loads((metrics / f"summary_{label}.json").read_text(encoding="utf-8"))
     generator = (metrics / "generator.log").read_text(encoding="utf-8", errors="replace")
-    matches = re.findall(r"(\d+) mensagens em \d+s", generator)
-    if not matches or int(matches[-1]) == 0:
+    matches = re.findall(r"(\d+) mensagens aceitas localmente, (\d+) confirmadas pelo broker em \d+s", generator)
+    if not matches or int(matches[-1][1]) == 0:
         raise ValueError("total produzido não encontrado no log do gerador")
-    expected = int(matches[-1])
+    accepted, expected = map(int, matches[-1])
+    if accepted != expected:
+        raise ValueError(f"gerador: {accepted} aceitas localmente e {expected} confirmadas pelo broker")
     batch_records = {}
     clocks = set()
     for approach, storage in (("batch", "postgres"), ("stream", "influxdb")):
@@ -45,8 +47,8 @@ def validate(metrics, label):
         raise ValueError("as confirmações usam referências de relógio diferentes")
     if summary["batch_files"].get("total_rows_in_csvs") != expected:
         raise ValueError("o total de registros nos lotes processados difere do gerador")
-    if (summary["batch_throughput"].get("total_records_processed") != expected
-            or summary["batch_throughput"].get("batches_processed") != summary["batch_files"].get("csv_files")):
+    if (summary["batch_processing"].get("total_records_processed") != expected
+            or summary["batch_processing"].get("batches_processed") != summary["batch_files"].get("csv_files")):
         raise ValueError("o log de processamento dos lotes está incompleto ou duplicado")
     batch_pending = list((metrics.parent / f"batches_output_{label}").glob("*"))
     if batch_pending:

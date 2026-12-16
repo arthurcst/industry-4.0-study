@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exporta resumo pós-experimento: contagens PG/Influx, latência e throughput batch."""
+"""Exporta resumo pós-experimento: contagens PG/Influx, latência e taxa ativa de processamento batch."""
 
 import os
 import sys
@@ -259,7 +259,7 @@ def export_batch_log_throughput() -> list:
                     "batch_id": match.group("batch_id"),
                     "records": int(match.group("records")),
                     "processing_seconds": float(match.group("seconds")),
-                    "throughput_records_per_s": float(match.group("throughput")),
+                    "active_rate_records_per_s": float(match.group("throughput")),
                 }
             )
 
@@ -430,7 +430,7 @@ from(bucket: "{INFLUXDB_BUCKET}")
     return result
 
 
-def write_batch_throughput_csv(entries: list, path: str) -> None:
+def write_batch_processing_csv(entries: list, path: str) -> None:
     if not entries:
         return
     with open(path, "w", newline="", encoding="utf-8") as f:
@@ -440,7 +440,7 @@ def write_batch_throughput_csv(entries: list, path: str) -> None:
                 "batch_id",
                 "records",
                 "processing_seconds",
-                "throughput_records_per_s",
+                "active_rate_records_per_s",
             ],
         )
         writer.writeheader()
@@ -459,7 +459,7 @@ def main():
         "postgres": {},
         "influxdb": {},
         "batch_files": {},
-        "batch_throughput": {},
+        "batch_processing": {},
         "stream_consumer": {},
     }
 
@@ -526,17 +526,17 @@ def main():
         total_records_tp = sum(e["records"] for e in throughput_entries)
         total_seconds_tp = sum(e["processing_seconds"] for e in throughput_entries)
         avg_tp = total_records_tp / total_seconds_tp if total_seconds_tp > 0 else 0
-        summary["batch_throughput"] = {
+        summary["batch_processing"] = {
             "batches_processed": len(throughput_entries),
             "total_records_processed": total_records_tp,
             "total_processing_seconds": round(total_seconds_tp, 2),
-            "avg_throughput_records_per_s": round(avg_tp, 2),
+            "active_rate_records_per_s": round(avg_tp, 2),
         }
         throughput_csv = os.path.join(
-            METRICS_DIR, f"batch_throughput_{EXPERIMENT_LABEL}.csv"
+            METRICS_DIR, f"batch_processing_{EXPERIMENT_LABEL}.csv"
         )
-        write_batch_throughput_csv(throughput_entries, throughput_csv)
-        print(f"   Batch throughput: {len(throughput_entries)} lotes → {throughput_csv}")
+        write_batch_processing_csv(throughput_entries, throughput_csv)
+        print(f"   Taxa ativa por lote: {len(throughput_entries)} lotes → {throughput_csv}")
 
     try:
         hist_data = {}
@@ -593,8 +593,8 @@ def main():
         ("batch_csv_files", summary["batch_files"].get("csv_files", "")),
         ("batch_csv_rows", summary["batch_files"].get("total_rows_in_csvs", "")),
         (
-            "batch_avg_throughput_rps",
-            summary["batch_throughput"].get("avg_throughput_records_per_s", ""),
+            "batch_active_rate_rps",
+            summary["batch_processing"].get("active_rate_records_per_s", ""),
         ),
         ("stream_contador", summary["stream_consumer"].get("contador", "")),
         ("stream_dropped", summary["stream_consumer"].get("dropped", "")),

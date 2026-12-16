@@ -35,10 +35,12 @@ EXPERIMENT_SEED = os.getenv("EXPERIMENT_SEED", "20261101")
 # Execução
 EXECUTION_TIME = int(os.getenv("EXECUTION_TIME_SECONDS", 3600))
 START_TIME = time.time()
+PUBACK_WAIT_SECONDS = 30
 
 # Métricas compartilhadas
 metrics = {
     "total": 0,
+    "confirmadas_broker": 0,
     "por_maquina": {},
     "conexoes_mqtt": {},
     "threads": 0,
@@ -68,7 +70,7 @@ def build_metrics_table():
         mensagens_por_minuto = mensagens_por_segundo * 60
 
         table.add_row("Experimento", EXPERIMENT_LABEL)
-        table.add_row("Mensagens enviadas", str(metrics["total"]))
+        table.add_row("Aceitas localmente", str(metrics["total"]))
         table.add_row("Mensagens por segundo", f"{mensagens_por_segundo:.2f} msg/s")
         table.add_row("Mensagens por minuto", f"{mensagens_por_minuto:.2f} msg/min")
         table.add_row("Ativos ativos", str(maquinas_ativas))
@@ -174,6 +176,13 @@ def generate_machine_thread(machine_name, sensors, execution_time):
     mqtt_client = None
     loop = None
     first_error = None
+    confirmed = 0
+
+    def on_publish(c, u, mid, *rest):
+        nonlocal confirmed
+        with metrics_lock:
+            confirmed += 1
+            metrics["confirmadas_broker"] += 1
 
     def record_failure(exc):
         nonlocal first_error
@@ -188,6 +197,7 @@ def generate_machine_thread(machine_name, sensors, execution_time):
 
     try:
         mqtt_client = client.Client(client_id=f"{CLIENT_ID}_{machine_name}")
+        mqtt_client.on_publish = on_publish
         mqtt_client.connect(BROKER, PORT)  # type: ignore
         mqtt_client.loop_start()
         with metrics_lock:
@@ -196,6 +206,11 @@ def generate_machine_thread(machine_name, sensors, execution_time):
         asyncio.set_event_loop(loop)
         end_time = loop.time() + execution_time
         loop.run_until_complete(run_sensor_tasks(sensors, end_time, mqtt_client))
+        with metrics_lock:
+            accepted = sum(metrics["por_maquina"].get(machine_name, {}).values())
+        deadline = time.monotonic() + PUBACK_WAIT_SECONDS
+        while confirmed < accepted and not ledger_stop.is_set() and time.monotonic() < deadline:
+            time.sleep(0.05)
     except Exception as exc:
         with metrics_lock:
             metrics["conexoes_mqtt"].setdefault(machine_name, False)
@@ -254,13 +269,15 @@ def main():
     elapsed = time.time() - START_TIME
     print(
         f"✅ Geração finalizada [{EXPERIMENT_LABEL}]: "
-        f"{metrics['total']} mensagens em {elapsed:.0f}s."
+        f"{metrics['total']} mensagens aceitas localmente, "
+        f"{metrics['confirmadas_broker']} confirmadas pelo broker em {elapsed:.0f}s."
     )
     if (len(metrics["conexoes_mqtt"]) != ACTIVE_ASSET_COUNT
             or not all(metrics["conexoes_mqtt"].values())
             or len(metrics["por_maquina"]) != ACTIVE_ASSET_COUNT
             or any(not count for sensors in metrics["por_maquina"].values() for count in sensors.values())
-            or metrics["erros_publicacao"] or metrics["erros_threads"]):
+            or metrics["erros_publicacao"] or metrics["erros_threads"]
+            or metrics["confirmadas_broker"] != metrics["total"]):
         print(f"❌ Falha no gerador: publicações={metrics['erros_publicacao']}, threads={metrics['erros_threads']}", flush=True)
         ledger.close()
         return 1

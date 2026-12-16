@@ -27,7 +27,7 @@ class GeneratorLedgerFailureTest(unittest.TestCase):
         sensor = {'sensor_id': 's', 'production_line_id': 'p', 'location': 'm',
                   'metric': 'v', 'unit': 'u', 'range': [0, 1], 'frequency': 0}
         mqtt = MagicMock()
-        metrics = {'total': 0, 'por_maquina': {}, 'conexoes_mqtt': {}, 'threads': 0,
+        metrics = {'total': 0, 'confirmadas_broker': 0, 'por_maquina': {}, 'conexoes_mqtt': {}, 'threads': 0,
                    'erros_publicacao': 0, 'erros_threads': 0}
         with tempfile.TemporaryDirectory() as directory, \
              patch.dict(os.environ, {'EXPERIMENT_METRICS_DIR': directory}), \
@@ -59,7 +59,7 @@ class GeneratorLedgerFailureTest(unittest.TestCase):
                     client_factory.side_effect = OSError('client failure')
                 elif failure != 'new_event_loop':
                     getattr(mqtt, failure).side_effect = OSError(failure + ' failure')
-                metrics = {'total': 0, 'por_maquina': {}, 'conexoes_mqtt': {}, 'threads': 0,
+                metrics = {'total': 0, 'confirmadas_broker': 0, 'por_maquina': {}, 'conexoes_mqtt': {}, 'threads': 0,
                            'erros_publicacao': 0, 'erros_threads': 0}
                 with patch.dict(os.environ, {'EXPERIMENT_METRICS_DIR': directory}), \
                      patch('builtins.print'), \
@@ -71,6 +71,7 @@ class GeneratorLedgerFailureTest(unittest.TestCase):
                      patch.object(generator, 'start_live_dashboard'), \
                      patch.object(generator, 'ACTIVE_ASSET_COUNT', 1), \
                      patch.object(generator, 'EXECUTION_TIME', 0.01), \
+                     patch.object(generator, 'PUBACK_WAIT_SECONDS', 0.1), \
                      patch.object(generator, 'metrics', metrics), \
                      patch.object(generator, 'TOPIC', 'test'):
                     self.assertEqual(generator.main(), 1)
@@ -82,6 +83,35 @@ class GeneratorLedgerFailureTest(unittest.TestCase):
                         self.assertGreater(mqtt.publish.call_count, 0)
                     if failure == 'loop_stop':
                         mqtt.disconnect.assert_called_once()
+
+    def test_missing_puback_invalidates_run(self):
+        sensor = {'location': 'm', 'metric': 'v', 'frequency': 0}
+        for puback in (True, False):
+            with self.subTest(puback=puback), tempfile.TemporaryDirectory() as directory:
+                mqtt = MagicMock()
+                def publish(*args, **kwargs):
+                    if puback:
+                        mqtt.on_publish(mqtt, None, 1)
+                    return (0, 1)
+                mqtt.publish.side_effect = publish
+                metrics = {'total': 0, 'confirmadas_broker': 0, 'por_maquina': {}, 'conexoes_mqtt': {},
+                           'threads': 0, 'erros_publicacao': 0, 'erros_threads': 0}
+                with patch.dict(os.environ, {'EXPERIMENT_METRICS_DIR': directory}), \
+                     patch('builtins.print'), \
+                     patch.object(generator.client, 'Client', return_value=mqtt), \
+                     patch.object(generator, 'get_sensors_by_location', return_value={'m': [sensor]}), \
+                     patch.object(generator, 'generate_sensor_data', AsyncMock(return_value={'id': 'event-1'})), \
+                     patch.object(generator, 'sensor_randomness', return_value=(None, None, 0)), \
+                     patch.object(generator, 'start_live_dashboard'), \
+                     patch.object(generator, 'ACTIVE_ASSET_COUNT', 1), \
+                     patch.object(generator, 'EXECUTION_TIME', 0.01), \
+                     patch.object(generator, 'PUBACK_WAIT_SECONDS', 0.1), \
+                     patch.object(generator, 'metrics', metrics), \
+                     patch.object(generator, 'TOPIC', 'test'):
+                    self.assertEqual(generator.main(), 0 if puback else 1)
+                    self.assertGreater(metrics['total'], 0)
+                    self.assertEqual(metrics['confirmadas_broker'], metrics['total'] if puback else 0)
+                    self.assertEqual((metrics['erros_publicacao'], metrics['erros_threads']), (0, 0))
 
     def test_other_sensor_is_cancelled_and_awaited_before_error_returns(self):
         async def scenario():
