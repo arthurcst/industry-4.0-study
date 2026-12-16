@@ -14,8 +14,10 @@ Sensores (MQTT)
 
 | Abordagem | Destino | Latência típica |
 |-----------|---------|-----------------|
-| Stream | InfluxDB (`iot_stream_{perfil}`) | ~1–15 ms |
-| Batch | PostgreSQL (`sensor_data_{perfil}`) | ~1–5 min (janela do cron) |
+| Stream | InfluxDB (`iot_stream_{perfil}`) | medida por execução (`summary_<perfil>.json`) |
+| Batch | PostgreSQL (`sensor_data_{perfil}`) | medida por execução (`summary_<perfil>.json`); limite esperado ≈ flush (≤ 60 s) + período do cron (300 s) + processamento; um disparo pulado soma 300 s |
+
+A fase do cron em relação ao início da geração não é controlada; ela fica registrada em `batch_cycles_<perfil>.json`, com os ciclos observados, as latências máximas e os disparos pulados.
 
 ### Perfis de carga
 

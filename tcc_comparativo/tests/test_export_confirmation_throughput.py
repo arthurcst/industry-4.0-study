@@ -33,6 +33,23 @@ class ThroughputExportTest(unittest.TestCase):
                     export(base, 'other')
                 self.assertFalse((base / 'confirmation_throughput_other.csv').exists())
 
+    def test_batch_cycles_record_phase_and_latency(self):
+        with tempfile.TemporaryDirectory() as directory, patch('scripts.export_confirmation_throughput.validate'):
+            base = Path(directory)
+            second = 10**9
+            (base / 'generation_markers.json').write_text(json.dumps({'clock_id': 'c', 'start_ns': second, 'end_ns': 400 * second}))
+            for approach in ('batch', 'stream'):
+                (base / f'observation_end_{approach}.json').write_text(json.dumps({'clock_id': 'c', 'end_ns': 700 * second}))
+                (base / f'latency_{approach}.csv').write_text(''.join(
+                    f'{i},1,2,{created * second},{confirmed * second},c\n'
+                    for i, (created, confirmed) in enumerate([(2, 101), (90, 102), (100, 401), (390, 402)])))
+            (base / 'batch.log').write_text('WARNING Processamento batch já ativo ou encerrando\n', encoding='utf-8')
+            export(base, 'test')
+            result = json.loads((base / 'batch_cycles_test.json').read_text(encoding='utf-8'))
+            self.assertEqual((result['first_cycle_offset_s'], result['cycle_spacing_s']), (100, [300]))
+            self.assertEqual((result['max_latency_s'], result['skipped_ticks']), (301, 1))
+            self.assertEqual([c['count'] for c in result['cycles']], [2, 2])
+
     def test_missing_marker_is_not_zero(self):
         with tempfile.TemporaryDirectory() as directory, patch('scripts.export_confirmation_throughput.validate'):
             with self.assertRaises(FileNotFoundError):
