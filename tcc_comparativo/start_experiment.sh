@@ -194,7 +194,7 @@ for container in batch_consumer stream_consumer; do
   [[ "$ready" -eq 1 ]] || { echo "❌ $container não confirmou inscrição MQTT"; exit 1; }
 done
 
-# 6. Coleta de stats em background (dura EXECUTION_TIME + EXTRA_SECONDS)
+# 6. Coleta de stats em background (para pelo arquivo .stop, após a drenagem dos consumidores)
 echo ""
 if [[ -n "${EXPERIMENT_MANIFEST:-}" ]]; then
   run_python_script "$ROOT/scripts/environment_manifest.py" snapshot "$ROOT/${METRICS_HOST#./}/host_before.json"
