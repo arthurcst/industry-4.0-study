@@ -107,6 +107,14 @@ def check(path, running=False):
 
 
 def snapshot(path):
+    if sys.platform != 'win32':
+        sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I não inclui a pasta do script
+        from host_resources import sample
+        host = sample()
+        host['timestamp_utc'] = datetime.now(timezone.utc).isoformat()
+        host['running_containers'] = call('docker', 'ps', '--format', '{{.Names}}').splitlines()
+        Path(path).write_text(json.dumps(host, indent=2), encoding='utf-8')
+        return
     script = "$m=Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory; $c=Get-CimInstance Win32_Processor | Select-Object -First 1; @{available_mb=$m.AvailableMBytes; committed_bytes=$m.CommittedBytes; commit_limit_bytes=$m.CommitLimit; cpu_percent=$c.LoadPercentage} | ConvertTo-Json -Compress"
     host = json.loads(call('powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script))
     host['timestamp_utc'] = datetime.now(timezone.utc).isoformat()

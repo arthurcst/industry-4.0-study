@@ -4,7 +4,7 @@ import csv
 import json
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -58,6 +58,31 @@ ConvertTo-Json -InputObject $changes -Compress
     return json.loads(result.stdout)
 
 
+# MESSAGE_ID que o systemd (PID 1) registra ao detectar salto em CLOCK_REALTIME ("Time has been changed").
+TIME_CHANGE_MESSAGE_ID = "c7a787079b354eaaa9e77b371893cd27"
+
+
+def linux_clock_changes(start, end):
+    """Saltos do relógio no journal; ajustes graduais (slew) não aparecem, como no evento do Windows."""
+    def journal(*args):
+        result = subprocess.run(["journalctl", "--system", "--no-pager", "-q", "-o", "json", *args],
+                                capture_output=True, text=True, encoding="utf-8")
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip() or "journalctl falhou")
+        return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    since, until = f"@{int(start.timestamp())}", f"@{int(end.timestamp()) + 1}"
+    # Sem entrada do sistema antes da janela, o journal não a cobre (rotação ou sem permissão).
+    if not journal("--until", since, "-r", "-n", "1"):
+        raise RuntimeError("journal do sistema não cobre o início da janela ou não é legível")
+    return [{"time_utc": datetime.fromtimestamp(int(e["__REALTIME_TIMESTAMP"]) / 1e6, timezone.utc).isoformat(),
+             "delta_ms": None, "message": e.get("MESSAGE"), "cursor": e.get("__CURSOR")}
+            for e in journal(f"MESSAGE_ID={TIME_CHANGE_MESSAGE_ID}", "--since", since, "--until", until)]
+
+
+def host_clock_changes(start, end):
+    return windows_clock_changes(start, end) if sys.platform == "win32" else linux_clock_changes(start, end)
+
+
 def audit(metrics):
     metrics = Path(metrics)
     started, finished = (metrics / "generator_window.txt").read_text(encoding="utf-8").split()
@@ -73,12 +98,13 @@ def audit(metrics):
         "negative_wall_interval_count": negative_count,
         "negative_wall_interval_min_ms": negative_min_ms,
         "latency_clock": "monotonic" if monotonic_format else "wall",
-        "windows_clock_changes": windows_clock_changes(start, end),
     }
+    key = "windows_clock_changes" if sys.platform == "win32" else "linux_clock_changes"
+    result[key] = host_clock_changes(start, end)
     (metrics / "clock_audit_v2.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    if backsteps or (negative_count and not monotonic_format) or result["windows_clock_changes"]:
+    if backsteps or (negative_count and not monotonic_format) or result[key]:
         raise ValueError("inconsistência de timestamps ou ajuste de relógio detectado; consulte clock_audit_v2.json")
-    print(f"Auditoria: recuos nas confirmações={len(backsteps)}, intervalos de relógio civil negativos={negative_count}, ajustes Windows={len(result['windows_clock_changes'])}")
+    print(f"Auditoria: recuos nas confirmações={len(backsteps)}, intervalos de relógio civil negativos={negative_count}, ajustes {'Windows' if sys.platform == 'win32' else 'Linux'}={len(result[key])}")
 
 
 if __name__ == "__main__":

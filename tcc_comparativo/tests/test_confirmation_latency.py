@@ -5,6 +5,12 @@ import unittest
 import json
 from unittest.mock import Mock, patch
 
+# Os módulos leem o ambiente (e o .env, que não sobrescreve) na importação; /app não é gravável fora do container.
+_IMPORT_DIR = tempfile.mkdtemp(prefix="confirmation-latency-")
+os.environ.update({"BATCH_OUTPUT_DIR": _IMPORT_DIR, "BATCH_PROCESSED_DIR": _IMPORT_DIR,
+                   "INFLUXDB_TOKEN": "test", "INFLUXDB_ORG": "test", "INFLUXDB_BUCKET": "test",
+                   "INFLUXDB_URL": "http://127.0.0.1:9"})
+
 import async_consumer_v2 as stream
 import cronjob_executor as batch
 import batch_consumer as batch_receiver

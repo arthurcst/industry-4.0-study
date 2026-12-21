@@ -101,7 +101,11 @@ for WL in "${WORKLOADS[@]}"; do
     fi
 
     if [[ "${EXPERIMENT_WAIT_RESOURCES:-0}" == "1" ]]; then
-      powershell.exe -NoProfile -File "$(cygpath -w "$ROOT/scripts/resource_readiness.ps1")" -Wait -StatusPath "${EXPERIMENT_STATUS_PATH:-}" || { log "Recursos indisponíveis; ciclo interrompido."; exit 1; }
+      if command -v cygpath >/dev/null 2>&1; then
+        powershell.exe -NoProfile -File "$(cygpath -w "$ROOT/scripts/resource_readiness.ps1")" -Wait -StatusPath "${EXPERIMENT_STATUS_PATH:-}" || { log "Recursos indisponíveis; ciclo interrompido."; exit 1; }
+      else
+        python3 -I "$ROOT/scripts/host_resources.py" wait "${EXPERIMENT_STATUS_PATH:-}" || { log "Recursos indisponíveis; ciclo interrompido."; exit 1; }
+      fi
     fi
 
     set +e
