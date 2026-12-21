@@ -35,7 +35,7 @@ services:
             - DOCKER_INFLUXDB_INIT_USERNAME=admin
             - DOCKER_INFLUXDB_INIT_PASSWORD=admin123
             - DOCKER_INFLUXDB_INIT_ORG=my-org
-            - DOCKER_INFLUXDB_INIT_BUCKET=${INFLUXDB_BUCKET:-iot_stream_completa}
+            - DOCKER_INFLUXDB_INIT_BUCKET=iot_stream_init  # fixo: o bucket da execução é criado por setup_experiment.py
             - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=my-super-token
         volumes:
             - influxdb_data:/var/lib/influxdb2

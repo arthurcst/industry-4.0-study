@@ -17,6 +17,8 @@ import uuid
 import sqlite3
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I não inclui a pasta do script
+
 FIELDS = ('sensor_id', 'production_line_id', 'location', 'metric', 'unit', 'value', 'created_at')
 MAX_ROWS = 20000
 MAX_LEDGER_BYTES = 16 * 1024 * 1024
