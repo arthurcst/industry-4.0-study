@@ -116,14 +116,33 @@ while true; do
   if [[ -z "$sample" ]] || [[ $(printf '%s\n' "$sample" | wc -l) -ne ${#containers[@]} ]]; then
     echo "incomplete docker stats at $started" >> "$ERROR_FILE"; exit 1
   fi
+  after_file=$(mktemp)
+  if ((${#clock_targets[@]})); then
+    "${RESOURCE_CLOCK_PYTHON:-python3}" "$ROOT/scripts/probe_resource_clock.py" "$after_file" "$started" after "${clock_targets[@]}" || { echo "clock probe failed" >> "$ERROR_FILE"; exit 1; }
+  fi
+  # Sondagem que falha porque o consumidor está parando (docker compose stop): só é
+  # tolerada se a parada for comprovada em até 5 s; então a amostra desse contêiner é
+  # descartada com evento. Falha em contêiner ainda em execução segue para a auditoria.
+  while IFS= read -r failed_id; do
+    [[ -n "$failed_id" ]] || continue
+    proven=0
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      running=$(docker inspect -f '{{.State.Running}}' "$failed_id" 2>>"$ERROR_FILE") || break
+      [[ "$running" == false ]] && { proven=1; break; }
+      sleep 0.5
+    done
+    if ((proven)); then
+      sample=$(printf '%s\n' "$sample" | grep -v "^$failed_id," || true)
+      sed -i "/\"container_id\": \"$failed_id\"/d" "$before_file" "$after_file"
+      echo "probe_stopped,$started,stopped=$failed_id" >> "$EVENT_FILE"
+    fi
+  done < <(grep -ho '"container_id": "[0-9a-f]*", "status": "error"' "$before_file" "$after_file" | cut -d'"' -f4 | sort -u)
   while IFS= read -r line; do
     [[ -n "$line" ]] && echo "$started,$LABEL,$line,$started,$ended" >> "$OUT_FILE"
   done <<< "$sample"
   sed "s/SAMPLE_PLACEHOLDER/$started/g" "$before_file" >> "$METRICS_DIR/docker_stats_${LABEL}.clock.jsonl"
-  rm -f "$before_file"
-  if ((${#clock_targets[@]})); then
-    "${RESOURCE_CLOCK_PYTHON:-python3}" "$ROOT/scripts/probe_resource_clock.py" "$METRICS_DIR/docker_stats_${LABEL}.clock.jsonl" "$started" after "${clock_targets[@]}" || { echo "clock probe failed" >> "$ERROR_FILE"; exit 1; }
-  fi
+  cat "$after_file" >> "$METRICS_DIR/docker_stats_${LABEL}.clock.jsonl"
+  rm -f "$before_file" "$after_file"
   printf '%s\n' "$ended" > "$OBSERVATION_FILE"
   stats_failures=0
   if (( final_sample )); then
