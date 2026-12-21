@@ -133,8 +133,10 @@ while true; do
     done
     if ((proven)); then
       sample=$(printf '%s\n' "$sample" | grep -v "^$failed_id," || true)
+      position=before
+      grep -q "\"container_id\": \"$failed_id\", \"status\": \"error\"" "$after_file" && position=after
       sed -i "/\"container_id\": \"$failed_id\"/d" "$before_file" "$after_file"
-      echo "probe_stopped,$started,stopped=$failed_id" >> "$EVENT_FILE"
+      echo "probe_${position}_stopped,$started,stopped=$failed_id" >> "$EVENT_FILE"
     fi
   done < <(grep -ho '"container_id": "[0-9a-f]*", "status": "error"' "$before_file" "$after_file" | cut -d'"' -f4 | sort -u)
   while IFS= read -r line; do

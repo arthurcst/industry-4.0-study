@@ -84,14 +84,14 @@ exit 1
         csv, clock, events = self.run_probe_failure("false")
         self.assertNotIn("abc123", csv)
         self.assertEqual(clock, "")
-        self.assertIn("probe_stopped", events)
+        self.assertIn("probe_after_stopped", events)
 
     @unittest.skipIf(os.name == "nt", "sondagem falsa usa bash do Linux")
     def test_probe_failure_on_running_container_is_kept(self):
         csv, clock, events = self.run_probe_failure("true")
         self.assertIn("abc123", csv)
         self.assertIn('"status": "error"', clock)
-        self.assertNotIn("probe_stopped", events)
+        self.assertNotIn("_stopped", events)
 
 
 if __name__ == "__main__":
