@@ -2,7 +2,7 @@
 
 O Grafana é disponibilizado em http://localhost:5005. O dashboard provisionado fica na pasta TCC, com o nome **TCC — Stream vs Batch**.
 
-Os seletores de bucket e tabela representam os cenários reduzido, intermediário e completo. Os painéis exibem somente os arquivos de confirmação da execução ativa: ao selecionar outro cenário, não há dados. Para consultar outra execução, é necessário montar os arquivos dela na fonte auxiliar e reiniciá-la com o cenário correspondente.
+Os seletores de bucket e tabela são preenchidos ao abrir o dashboard com o cenário da execução ativa (`experiment.scenario` do banco auxiliar). Os painéis exibem somente os arquivos de confirmação dessa execução. Para consultar outra execução, é necessário montar os arquivos dela na fonte auxiliar e reiniciá-la com o cenário correspondente.
 
 | Painel | Significado |
 |---|---|
