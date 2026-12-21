@@ -362,66 +362,38 @@
   "templating": {
     "list": [
       {
-        "current": {
-          "selected": true,
-          "text": "iot_stream_completa",
-          "value": "iot_stream_completa"
+        "datasource": {
+          "type": "postgres",
+          "uid": "confirmed-metrics"
         },
+        "definition": "SELECT 'iot_stream_' || current_setting('experiment.scenario')",
         "hide": 0,
         "includeAll": false,
         "label": "Bucket Influx",
         "multi": false,
         "name": "bucket",
-        "options": [
-          {
-            "selected": false,
-            "text": "iot_stream_reduzida",
-            "value": "iot_stream_reduzida"
-          },
-          {
-            "selected": false,
-            "text": "iot_stream_intermediaria",
-            "value": "iot_stream_intermediaria"
-          },
-          {
-            "selected": true,
-            "text": "iot_stream_completa",
-            "value": "iot_stream_completa"
-          }
-        ],
-        "query": "iot_stream_reduzida,iot_stream_intermediaria,iot_stream_completa",
-        "type": "custom"
+        "query": "SELECT 'iot_stream_' || current_setting('experiment.scenario')",
+        "refresh": 1,
+        "type": "query",
+        "options": [],
+        "current": {}
       },
       {
-        "current": {
-          "selected": true,
-          "text": "sensor_data_completa",
-          "value": "sensor_data_completa"
+        "datasource": {
+          "type": "postgres",
+          "uid": "confirmed-metrics"
         },
+        "definition": "SELECT 'sensor_data_' || current_setting('experiment.scenario')",
         "hide": 0,
         "includeAll": false,
         "label": "Tabela PG",
         "multi": false,
         "name": "pg_table",
-        "options": [
-          {
-            "selected": false,
-            "text": "sensor_data_reduzida",
-            "value": "sensor_data_reduzida"
-          },
-          {
-            "selected": false,
-            "text": "sensor_data_intermediaria",
-            "value": "sensor_data_intermediaria"
-          },
-          {
-            "selected": true,
-            "text": "sensor_data_completa",
-            "value": "sensor_data_completa"
-          }
-        ],
-        "query": "sensor_data_reduzida,sensor_data_intermediaria,sensor_data_completa",
-        "type": "custom"
+        "query": "SELECT 'sensor_data_' || current_setting('experiment.scenario')",
+        "refresh": 1,
+        "type": "query",
+        "options": [],
+        "current": {}
       }
     ]
   },
