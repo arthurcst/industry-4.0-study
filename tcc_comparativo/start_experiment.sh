@@ -252,13 +252,13 @@ ids = docker("compose", "ps", "-aq").split()
 if not ids:
     raise RuntimeError("Nenhum contêiner encontrado para manifesto de recursos")
 containers = []
-inspect_format = r'{"id":{{json .Id}},"name":{{json .Name}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"started_at":{{json .State.StartedAt}},"finished_at":{{json .State.FinishedAt}},"restart_count":{{json .RestartCount}}}'
+inspect_format = r'{"id":{{json .Id}},"name":{{json .Name}},"service":{{json (index .Config.Labels "com.docker.compose.service")}},"started_at":{{json .State.StartedAt}},"finished_at":{{json .State.FinishedAt}},"running":{{json .State.Running}},"restart_count":{{json .RestartCount}}}'
 for line in docker("inspect", "--format", inspect_format, *ids).splitlines():
     obj = json.loads(line)
     service = obj["service"]
     if service not in services:
         continue
-    finished = obj["finished_at"]
+    finished = None if obj["running"] else obj["finished_at"]  # container reiniciado mantém o FinishedAt da parada anterior
     containers.append({"name": obj["name"].lstrip("/"), "service": service,
                        "container_id": obj["id"], "started_at": obj["started_at"],
                        "finished_at": None if not finished or finished.startswith("0001-") else finished,
